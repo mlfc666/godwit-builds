@@ -13,15 +13,7 @@ import { useT } from "@/shared/i18n";
 import { forwardShortcuts } from "@/shared/shortcuts";
 import { applyTheme, type Theme as PageTheme } from "@/shared/theme";
 import { adaptDarkMode, brightness, type Color, guardDarkText, over, parse } from "./dark";
-import {
-  buildSrcdoc,
-  engineDark,
-  engineDarkens,
-  foldQuotes,
-  frameScheme,
-  isDark,
-  ownScheme,
-} from "./frame";
+import { buildSrcdoc, foldQuotes, frameScheme, isDark } from "./frame";
 
 const ignore = () => {};
 let nextDocument = 0;
@@ -39,8 +31,6 @@ function readerShortcuts(binding: number, win: Window) {
     () => api.search(binding),
     () => api.save(binding),
     () => api.print(binding),
-    () => api.sidebar(binding),
-    (act) => api.act(binding, act),
   );
 }
 
@@ -117,11 +107,6 @@ export function ReaderApp() {
   const id = view?.binding;
   useEffect(() => (id === undefined ? undefined : readerShortcuts(id, window)), [id]);
   useEffect(() => (theme ? applyTheme(theme as PageTheme) : undefined), [theme]);
-  const systemDark = useSystemDark();
-  useEffect(() => {
-    if (theme && engineDark())
-      document.documentElement.style.colorScheme = ownScheme(theme, systemDark);
-  }, [theme, systemDark]);
 
   if (view && "error" in view) return <Failed key={view.binding} {...view} current={current} />;
   if (!view || !theme) return <main />;
@@ -380,8 +365,7 @@ export function Body({
     [t],
   );
 
-  // What the page reads back stays light where WebKit darkens it, only at paint.
-  const dark = isDark(theme, systemDark) && !engineDarkens(body, theme, systemDark);
+  const dark = isDark(theme, systemDark);
   const fold = body.collapseQuotes && body.html !== ""; // plain text folds in its srcdoc
   const wire = useCallback(
     (f: HTMLIFrameElement) => attach(f, body.binding, current, theme, dark, labels, setTip, fold),

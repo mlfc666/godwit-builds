@@ -37,7 +37,6 @@ vi.mock("@/mygo", () => ({
     models: vi.fn(),
     navigate: vi.fn(),
     search: vi.fn(),
-    sidebar: vi.fn(async () => {}),
     takeAsk: vi.fn(),
   },
   events: {

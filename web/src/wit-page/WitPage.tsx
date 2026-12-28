@@ -155,9 +155,6 @@ export function WitPage() {
         (dir) => api.navigate(dir),
         window,
         () => api.search(),
-        undefined,
-        undefined,
-        () => api.sidebar(),
       ),
     [],
   );

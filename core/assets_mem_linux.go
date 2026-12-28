@@ -11,6 +11,3 @@ func sysPhysicalMemory() uint64 {
 }
 
 func quarantined(string) bool { return false }
-
-// markFromInternet does nothing: there is no such mark here.
-func markFromInternet(string) error { return nil }

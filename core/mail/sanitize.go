@@ -27,10 +27,6 @@ const (
 	dataScheme = "godwit-data:"
 )
 
-// importantMark stands for a received inline declaration's !important until finish: bluemonday
-// drops it, and the mail's own <style>, whose !important stays, would then override the element.
-const importantMark = " godwit-important"
-
 // Safe CSS values: no parentheses except rgb()/rgba(), so url(), expression() and @import cannot occur.
 var cssValue = regexp.MustCompile(`(?i)^([a-z0-9#%.,/\s'"\-+_]|rgba?\([0-9.,\s%]*\))+$`)
 
@@ -255,7 +251,7 @@ func prepare(src string, received bool) (string, int, int, []styleSheet, []strin
 				}
 			}
 			if received { // bluemonday drops a whole style it cannot parse, as "a: b;\n  " can be
-				st = cleanStyle(st, n.DataAtom == atom.Img)
+				st = cleanStyle(st)
 			}
 			if st != s {
 				setAttr(n, "style", st)
@@ -347,9 +343,6 @@ func finish(safe string, inline map[string]Attachment, dataURLs []string, keep m
 			return
 		}
 		delAttr(n, "srcset")
-		if st, ok := attr(n, "style"); ok && !compose {
-			setAttr(n, "style", strings.ReplaceAll(st, importantMark, " !important"))
-		}
 		if bg, ok := attr(n, bgAttr); ok && (compose || !loadRemote || !safeRemoteImage(bg)) {
 			delAttr(n, bgAttr)
 		}
@@ -456,31 +449,17 @@ func SanitizeDraft(src string, cids map[string]bool) string {
 }
 
 // cleanStyle rejoins an element's inline declarations trimmed, dropping empty
-// ones; read as tokens, so a ; in a string or a url() does not end one. An
-// !important becomes importantMark, except on an image's max-width, which must
-// not beat the reader's own limit (web/src/reader/frame.css).
-func cleanStyle(s string, img bool) string {
+// ones; read as tokens, so a ; in a string or a url() does not end one.
+func cleanStyle(s string) string {
 	ts, ok := tokens(s)
 	if !ok {
 		return s
 	}
 	var out []string
 	for _, d := range splitAt(ts, ";") {
-		if d = trimS(d); len(d) == 0 {
-			continue
+		if d = trimS(d); len(d) > 0 {
+			out = append(out, join(d))
 		}
-		mark := ""
-		if isIdent(d[len(d)-1], "important") {
-			if v := trimS(d[:len(d)-1]); len(v) > 0 && isChar(v[len(v)-1], "!") {
-				if d = trimS(v[:len(v)-1]); len(d) == 0 {
-					continue
-				}
-				if !img || !isIdent(d[0], "max-width") {
-					mark = importantMark
-				}
-			}
-		}
-		out = append(out, join(d)+mark)
 	}
 	return strings.Join(out, "; ")
 }

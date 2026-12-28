@@ -22,7 +22,6 @@ function Host({
   onFrom,
   onSignature,
   signatures,
-  signature,
   onSearch,
   fieldsRef,
 }: {
@@ -33,7 +32,6 @@ function Host({
   onFrom: (account: number, identity: number) => void;
   onSignature: (id: number) => void;
   signatures: SignatureChoice[];
-  signature?: number;
   fieldsRef: Ref<FieldsHandle>;
 }) {
   const [v, setV] = useState({ to: [], cc: [], bcc: [], replyTo: "", subject: "", ...init });
@@ -44,7 +42,6 @@ function Host({
       from={1}
       onFrom={onFrom}
       signatures={signatures}
-      signature={signature}
       onSignature={onSignature}
       menu={menu}
       frozen={frozen}
@@ -64,7 +61,6 @@ function setup(
   frozen = false,
   onSearch: ((q: string) => Promise<ContactHit[]>) | undefined = undefined,
   signatures: SignatureChoice[] = [],
-  signature: number | undefined = undefined,
 ) {
   const onChange = vi.fn();
   const onFrom = vi.fn();
@@ -78,7 +74,6 @@ function setup(
       onFrom={onFrom}
       onSignature={onSignature}
       signatures={signatures}
-      signature={signature}
       onSearch={onSearch}
       fieldsRef={ref}
     />,
@@ -235,16 +230,16 @@ test("no signature row while there are no signatures", () => {
 });
 
 test("choosing a signature calls onSignature, and none calls it with 0", async () => {
-  const { onSignature } = setup({}, false, undefined, sigs, 4);
+  const { onSignature } = setup({}, false, undefined, sigs);
   const button = screen.getByRole("button", { name: "要使用的签名" });
   pick = "Work";
   await userEvent.click(button);
   // the system's menu lists every signature, then none after a separator
   expect(menu.mock.lastCall?.[0]).toEqual([
-    { id: "4", label: "Personal", radio: true, checked: true },
-    { id: "5", label: "Work", radio: true, checked: false },
+    { id: "4", label: "Personal" },
+    { id: "5", label: "Work" },
     { id: "", label: "", separator: true },
-    { id: "0", label: "无签名", radio: true, checked: false },
+    { id: "0", label: "无签名" },
   ]);
   expect(onSignature).toHaveBeenLastCalledWith(5);
   pick = "无签名";
@@ -253,15 +248,6 @@ test("choosing a signature calls onSignature, and none calls it with 0", async (
   pick = ""; // a menu closed without a choice changes nothing
   await userEvent.click(button);
   expect(onSignature).toHaveBeenCalledTimes(2);
-});
-
-test.each([
-  [5, "Work"],
-  [0, "无签名"],
-  [undefined, "要使用的签名"], // in the mail, but none of these: edited since
-])("the signature row names the one in the mail: %s", (signature, name) => {
-  setup({}, false, undefined, sigs, signature);
-  expect(screen.getByRole("button", { name: "要使用的签名" })).toHaveTextContent(name);
 });
 
 test("subject edits", async () => {

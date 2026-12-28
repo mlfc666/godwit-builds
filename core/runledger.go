@@ -40,12 +40,11 @@ type runLedger struct {
 	ext    map[int64]extExec // approvals executing outside mu (external mode) by ID
 
 	// Test seams, nil in production: beforeClaim runs before a run is
-	// claimed, with the call's context; beforeTell between a drive's outcome
-	// being saved and its event going out; beforeUntrack when a finished run is
+	// claimed, with the call's context; beforeUntrack when a finished run is
 	// about to stop being tracked; afterApprovalClaim and beforeResumeClaim
 	// returning true simulate a crash there.
 	beforeClaim                           func(ctx context.Context)
-	beforeTell, beforeUntrack             func(runID int64)
+	beforeUntrack                         func(runID int64)
 	afterApprovalClaim, beforeResumeClaim func() bool
 }
 
@@ -331,17 +330,11 @@ func (l *runLedger) stale(ctx context.Context, as []approvalRow) error {
 	return errors.Join(errs...)
 }
 
-// told says job's drive has sent the event that ends it: a resume held back
-// until then (claimResume), or asked for (resume), goes ahead, so what it
-// sends follows that event.
-func (l *runLedger) told(ctx context.Context, job *runJob, resume bool) error {
+// resume resumes runID once nothing of it is left open (resumeLocked).
+func (l *runLedger) resume(ctx context.Context, runID int64) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	job.told = true
-	if !resume && !job.resumeWaits {
-		return nil
-	}
-	return l.resumeLocked(ctx, job.id)
+	return l.resumeLocked(ctx, runID)
 }
 
 // resumeLocked resumes runID if it is interrupted with no approval left
@@ -360,10 +353,6 @@ func (l *runLedger) resumeLocked(ctx context.Context, runID int64) error {
 
 func (l *runLedger) claimResume(ctx context.Context, runID int64) error {
 	if l.beforeResumeClaim != nil && l.beforeResumeClaim() {
-		return nil
-	}
-	if job := l.active[runID]; job != nil && !job.told {
-		job.resumeWaits = true
 		return nil
 	}
 	r, err := l.db.Execute(ctx, `UPDATE runs SET state = 'resuming', updated_at = ? WHERE id = ? AND state = 'interrupted'

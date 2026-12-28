@@ -130,8 +130,7 @@ type settingsPage struct {
 	starred    bool // the user starred Godwit, by gh
 	starring   bool // StarRepo runs
 
-	query   string // the sidebar's search
-	finding bool   // ⌘F: the search field takes the focus once it shows
+	query string // the sidebar's search
 
 	models       *modelsView
 	ext          *extView
@@ -327,23 +326,7 @@ func (p *settingsPage) shownBook(sec string) (core.AddressBook, bool) {
 func (p *settingsPage) Content() {
 	c := ui.Current()
 	th := ui.Untrack(c.Theme)
-	panel := kit.Panel(panelRadius()).Style(style.Grow(1)).TabStop(false)
-	panel.FocusRing(false)
-	ui.Shortcut(ui.Cmd, ui.KeyF, p.find)
-	// Escape leaves a text field first, as a press beside it does (some act
-	// on what was typed then), and settings after. A dialog or menu open
-	// takes it before.
-	ui.Shortcut(0, ui.KeyEscape, func() {
-		switch {
-		case c.ShortcutRepeated():
-		case c.FocusTakesText():
-			panel.Focus()
-		case p.rules.editing: // leaving drops the rule being written: 取消 does that
-		default:
-			p.a.closeSettings()
-		}
-	})
-	panel.Children(func() {
+	kit.Panel(panelRadius()).Style(style.Grow(1)).Children(func() {
 		// Most sections still need a rebuild on every page change. Labels
 		// follows only its own controls; a mail refresh must not replace a
 		// button between pointer down and up.
