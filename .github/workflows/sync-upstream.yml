@@ -1,0 +1,141 @@
+name: sync-upstream
+
+# Keeps main on the newest upstream release tag, snapshotted as a fork build:
+#
+#   main   the newest upstream release tag's tree + this fork's overlay files
+#
+# Runs once a day at 00:00 Asia/Shanghai and checks whether upstream has a new
+# release tag. A tag already released here is a no-op; only a new tag is
+# snapshotted, tagged and dispatched to the Linux package build.
+on:
+  schedule:
+    # Daily at 00:00 Asia/Shanghai (16:00 UTC the previous day).
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild the newest upstream release even if it is already released here'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Configure git
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Add the upstream remote
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/godwit-email/godwit.git 2>/dev/null ||
+            git remote set-url upstream https://github.com/godwit-email/godwit.git
+
+      - name: Prepare the sync scripts
+        env:
+          FORK_TOKEN: ${{ secrets.FORK_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fork-scripts/scripts"
+          for f in sync-upstream.sh fork-overlay.txt; do
+            git show "origin/main:scripts/$f" > "$RUNNER_TEMP/fork-scripts/scripts/$f"
+          done
+          chmod +x "$RUNNER_TEMP/fork-scripts/scripts/sync-upstream.sh"
+          echo "FORK_SCRIPTS=$RUNNER_TEMP/fork-scripts/scripts" >> "$GITHUB_ENV"
+          if [ -n "${FORK_TOKEN:-}" ]; then
+            askpass="$RUNNER_TEMP/fork-askpass.sh"
+            printf '#!/bin/sh\nprintf "%%s\\n" %q\n' "$FORK_TOKEN" > "$askpass"
+            chmod 700 "$askpass"
+            echo "GIT_ASKPASS=$askpass" >> "$GITHUB_ENV"
+            echo "GIT_TERMINAL_PROMPT=0" >> "$GITHUB_ENV"
+            echo "PUSH_REMOTE=https://x-access-token@github.com/${GITHUB_REPOSITORY}.git" >> "$GITHUB_ENV"
+          fi
+
+      - name: Release the newest upstream tag on main
+        id: release
+        env:
+          FORCE: ${{ inputs.force || false }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORK_TOKEN: ${{ secrets.FORK_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FORK_TOKEN:-}" ]; then
+            echo "::error::FORK_TOKEN is not configured; cannot push the snapshot main branch with workflow files"
+            exit 1
+          fi
+          git fetch --no-tags --force upstream 'refs/tags/v*:refs/upstream/tags/v*'
+          latest=$(git for-each-ref --format='%(refname:lstrip=3)' refs/upstream/tags \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [ -z "$latest" ]; then
+            echo 'upstream has no release tags.'
+            echo 'released=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "newest upstream release: $latest"
+
+          if [ "$FORCE" != true ] && gh release view "$latest" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' 2>/dev/null \
+            | grep -Eq '^godwit-.+-[0-9]+-(x86_64|aarch64)\.pkg\.tar\.zst$'; then
+            echo "$latest already has Arch packages here."
+            echo 'released=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          sha=$(git rev-parse "refs/upstream/tags/$latest^{commit}")
+          bash "$FORK_SCRIPTS/sync-upstream.sh" "$latest" "$sha"
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          target=$(git rev-parse refs/remotes/origin/main)
+
+          git tag -f -a "$latest" "$target" -m "Godwit ${latest#v} (upstream release, this fork's build)"
+          if ! err=$(git push -f "${PUSH_REMOTE:-origin}" "refs/tags/$latest" 2>&1); then
+            echo "::error::推送 tag $latest 失败：$(printf '%s' "$err" | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+          echo 'released=true' >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch the Linux package build
+        if: steps.release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /tmp/dispatch.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$REPO/actions/workflows/godwit-build.yml/dispatches" \
+            -d "{\"ref\":\"$TAG\"}")
+          if [[ $code == 204 ]]; then
+            echo "  godwit-build requested on $TAG"
+          else
+            echo "::error::godwit-build dispatch failed (HTTP $code): $(head -c 300 /tmp/dispatch.json)"
+            exit 1
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo '### Upstream sync'
+            echo ''
+            echo "- newest upstream release: \`${{ steps.release.outputs.tag || 'none' }}\`"
+            echo "- released here: \`${{ steps.release.outputs.released || 'false' }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

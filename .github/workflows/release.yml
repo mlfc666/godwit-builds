@@ -1,8 +1,7 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
+  # Fork: upstream releases are mirrored by sync-upstream.yml; never push-release here.
   workflow_dispatch: # builds and publishes a release whose run failed, e.g. v0.0.0
     inputs:
       tag:

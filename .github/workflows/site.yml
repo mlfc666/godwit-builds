@@ -2,11 +2,7 @@ name: Site
 
 # godwit.email: checked on every change to site/, deployed from main.
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", ".github/workflows/site.yml", "mise.toml"]
-  pull_request:
-    paths: ["site/**", ".github/workflows/site.yml", "mise.toml"]
+  # Fork: do not deploy the upstream site from this mirror.
   workflow_dispatch:
 
 permissions:

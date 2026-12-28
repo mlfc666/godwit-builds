@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Fork: upstream CI is replaced by sync-upstream.yml; no push/PR runs here.
   workflow_dispatch:
     inputs:
       signed_macos:
